@@ -254,6 +254,10 @@ function confirmer(titre, texte, libelle = "Confirmer"){
 const actifs = () => D.salaries.filter(s => s.statut !== "retire");
 const tiragesEnAttente = () => D.jours.filter(j => j.tirage && !j.tirage.publie);
 function besoinLots(){
+  if (D.cse.mode_lots === "roue"){
+    const jours = D.jours.filter(j => j.avec_tirage).length, besoin = jours * D.cse.nb_gagnants;
+    return { restants: jours, besoin, libres: D.lots.length, manque: Math.max(0, besoin - D.lots.length), joursSans: [] };
+  }
   const restants = D.jours.filter(j => j.avec_tirage && !j.tirage);
   const libres = D.lots.filter(l => !l.gagnant);
   if (D.cse.mode_lots === "par_jour"){
@@ -283,6 +287,7 @@ const MESSAGES = {
   libelle_vide: "Indiquez le nom du lot.", jour_invalide: "Le jour doit être entre 1 et 24.", nom_vide: "Indiquez le nom du CSE.",
   nb_gagnants: "Le nombre de gagnants doit être entre 1 et 20.", logo: "Image trop lourde ou format non reconnu.",
   email: "Adresse e-mail invalide.", prenom: "Indiquez le prénom.", inconnu: "Personne introuvable.",
+  reglement: "Règlement trop long.", mode_lots: "Mode d’attribution inconnu.",
   demo_protege: "Compte de démonstration : il ne peut pas être modifié.", demo_verrouille: "Dans la démo, le nom, le logo et l’ouverture sont verrouillés.",
 };
 function deconnecter(){
@@ -384,7 +389,7 @@ function vDash(){
     <div class="card"><h2>À traiter</h2>${alertes.join("")}</div>
     <div class="grid g2">
       <div class="card"><h2>Dernier tirage</h2>${dernier ? `<p class="muted small">Jour ${dernier.jour}, ${esc(nomJeu(dernier.jeu))} · ${pl(dernier.tirage.nb_qualifies, "qualifié")}</p>
-        <ul class="checklist" style="margin-top:10px">${dernier.tirage.gagnants.map(g => `<li>${av(g.avatar, g.nom)}<span><b>${esc(g.nom)}</b><br><span class="small muted">${esc(g.lot || "Aucun lot disponible")}</span></span></li>`).join("") || '<li class="muted">Pas de gagnant ce jour-là.</li>'}</ul>
+        <ul class="checklist" style="margin-top:10px">${dernier.tirage.gagnants.map(g => `<li>${av(g.avatar, g.nom)}<span><b>${esc(g.nom)}</b><br><span class="small muted">${esc(g.lot || (D.cse.mode_lots === "roue" ? "Roue des cadeaux au goûter" : "Aucun lot disponible"))}</span></span></li>`).join("") || '<li class="muted">Pas de gagnant ce jour-là.</li>'}</ul>
         <p style="margin-top:10px">${dernier.tirage.publie ? '<span class="tag ok">Publié</span>' : '<span class="tag bad">En attente de publication</span>'}</p>`
         : `<p class="muted">${D.jours.some(j => j.avec_tirage) ? "Aucun tirage effectué pour l’instant." : "Aucun jour avec tirage n’est prévu."}</p>`}</div>
       <div class="card"><h2>Prêt pour décembre</h2><ul class="checklist">${pret.map(([ok, l, v]) => `<li><span class="ck ${ok ? "y" : "n"}" aria-hidden="true">${ok ? "✓" : ""}</span><span>${l}${!ok && v ? ` · <button class="btn ghost sm" data-a="${v}">Compléter</button>` : ""}</span></li>`).join("")}</ul></div>
@@ -400,7 +405,7 @@ function vDraws(){
     if (!j.avec_tirage){ if (d <= t) rows.push(`<tr><td>${nom}</td><td colspan="3" class="muted">Pas de tirage ce jour : jeu pour le plaisir</td><td><span class="tag neutral">Sans tirage</span></td></tr>`); continue; }
     if (!tr){ if (d <= t) rows.push(`<tr><td>${nom}</td><td colspan="3" class="muted">Tirage prévu ${d === 24 ? "le 24 déc. à 17h01" : `le ${esc(dateCourte(d + 1))} à 00h01`}</td><td><span class="tag neutral">À venir</span></td></tr>`); continue; }
     rows.push(`<tr><td>${nom}</td><td class="num">${tr.nb_qualifies}</td>
-      <td>${tr.gagnants.length ? tr.gagnants.map(g => `<div style="margin:2px 0">${av(g.avatar, g.nom)}<b>${esc(g.nom)}</b> <span class="small muted">· ${esc(g.lot || "aucun lot disponible")}</span><br><span class="small muted" style="margin-left:36px">${esc(g.email)}</span></div>`).join("") : `<span class="muted">${tr.nb_qualifies ? "Aucun lot disponible" : "Aucun qualifié"}</span>`}</td>
+      <td>${tr.gagnants.length ? tr.gagnants.map(g => `<div style="margin:2px 0">${av(g.avatar, g.nom)}<b>${esc(g.nom)}</b> <span class="small muted">· ${esc(g.lot || (D.cse.mode_lots === "roue" ? "roue des cadeaux au goûter" : "aucun lot disponible"))}</span><br><span class="small muted" style="margin-left:36px">${esc(g.email)}</span></div>`).join("") : `<span class="muted">${tr.nb_qualifies ? "Aucun lot disponible" : "Aucun qualifié"}</span>`}</td>
       <td><code class="v">${esc(tr.code.toUpperCase())}</code></td>
       <td>${tr.publie ? '<span class="tag ok">Publié</span>' : `<button class="btn sm primary" data-pub="${d}">Publier</button>`}</td></tr>`);
   }
@@ -476,25 +481,28 @@ async function aParts(m){
 
 /* ====================== Lots ====================== */
 function vLots(){
-  const bl = besoinLots(), parJour = D.cse.mode_lots === "par_jour";
+  const bl = besoinLots(), parJour = D.cse.mode_lots === "par_jour", roue = D.cse.mode_lots === "roue";
   const optJ = sel => `<option value="">Sans jour</option>` + Array.from({ length: 24 }, (_, i) => `<option value="${i + 1}" ${sel === i + 1 ? "selected" : ""}>Jour ${i + 1}</option>`).join("");
-  return `<div class="head"><div><h1>Lots</h1><p>Les salariés voient la liste ; les lots gagnés y sont grisés.</p></div></div>
+  return `<div class="head"><div><h1>Lots</h1><p>${roue ? "Les salariés voient l’explication de la roue et un aperçu des 6 premiers lots de la liste ; les autres restent une surprise." : "Les salariés voient la liste ; les lots gagnés y sont grisés."}</p></div></div>
   <div class="card framed"><h2>Bilan</h2>
-    ${bl.restants ? `<p><b>${bl.libres}</b> lots disponibles pour <b>${bl.besoin}</b> gagnant${bl.besoin > 1 ? "s" : ""} à venir (${pl(bl.restants, "jour")} avec tirage${parJour ? "" : ` × ${pl(D.cse.nb_gagnants, "gagnant")}`}).</p>
+    ${roue ? `<p><b>${bl.libres}</b> lot${bl.libres > 1 ? "s" : ""} sur la roue pour <b>${bl.besoin}</b> gagnant${bl.besoin > 1 ? "s" : ""} au maximum sur la saison (${pl(bl.restants, "jour")} avec tirage × ${pl(D.cse.nb_gagnants, "gagnant")}).</p>
+    <p style="margin-top:8px">${bl.manque ? `<span class="tag warn">${pl(bl.manque, "lot")} de moins que de gagnants possibles</span> <span class="small muted">les derniers gagnants n’auraient plus de cadeau sur la roue</span>` : '<span class="tag ok">Assez de lots pour tous les gagnants</span>'}</p>`
+    : bl.restants ? `<p><b>${bl.libres}</b> lots disponibles pour <b>${bl.besoin}</b> gagnant${bl.besoin > 1 ? "s" : ""} à venir (${pl(bl.restants, "jour")} avec tirage${parJour ? "" : ` × ${pl(D.cse.nb_gagnants, "gagnant")}`}).</p>
     <p style="margin-top:8px">${bl.manque ? `<span class="tag bad">Il manque ${pl(bl.manque, "lot")}</span>${parJour ? ` <span class="small muted">jours ${bl.joursSans.join(", ")}</span>` : ""}` : '<span class="tag ok">Assez de lots</span>'}</p>` : "<p>Aucun tirage à venir : pas besoin de lots supplémentaires.</p>"}
-    <p class="small muted" style="margin-top:8px">Les jours avec tirage et le nombre de gagnants se règlent dans <button class="btn ghost sm" data-a="draws" style="padding:0;min-height:0">Tirages</button>. S’il n’y a plus de lot au moment d’un tirage, il n’y a pas de gagnant ce jour-là.</p></div>
+    <p class="small muted" style="margin-top:8px">Les jours avec tirage et le nombre de gagnants se règlent dans <button class="btn ghost sm" data-a="draws" style="padding:0;min-height:0">Tirages</button>.${roue ? " En mode roue, le tirage désigne seulement les gagnants : les cadeaux sont attribués au goûter." : " S’il n’y a plus de lot au moment d’un tirage, il n’y a pas de gagnant ce jour-là."}</p></div>
   <div class="card"><h2>Attribution</h2>
-    <label class="radio"><input type="radio" name="mode" value="hasard" ${parJour ? "" : "checked"}><span><b>Au hasard</b><span class="small muted">Chaque gagnant reçoit un lot tiré au hasard parmi les lots restants.</span></span></label>
+    <label class="radio"><input type="radio" name="mode" value="roue" ${roue ? "checked" : ""}><span><b>Roue des cadeaux au goûter</b><span class="small muted">Le tirage désigne les gagnants du jour. En janvier, chaque gagnant tourne la roue dans l’ordre du calendrier et repart avec le cadeau sur lequel elle s’arrête.</span></span></label>
+    <label class="radio"><input type="radio" name="mode" value="hasard" ${!parJour && !roue ? "checked" : ""}><span><b>Au hasard</b><span class="small muted">Chaque gagnant reçoit un lot tiré au hasard parmi les lots restants.</span></span></label>
     <label class="radio"><input type="radio" name="mode" value="par_jour" ${parJour ? "checked" : ""}><span><b>Un lot fixé par jour</b><span class="small muted">Vous choisissez quel lot est mis en jeu chaque jour.</span></span></label></div>
   <div class="card"><h2>Ajouter des lots</h2>
     <label class="field"><span>Un lot par ligne</span><textarea id="newLots" placeholder="Coffret de chocolats&#10;Carte cadeau 30 €"></textarea></label>
     <button class="btn primary" id="addLots">Ajouter</button></div>
-  <div class="tbl-wrap"><table><thead><tr><th class="num">N°</th><th>Lot</th>${parJour ? "<th>Jour</th>" : ""}<th>Statut</th><th></th></tr></thead><tbody>
+  <div class="tbl-wrap"><table><thead><tr><th class="num">N°</th><th>Lot</th>${parJour ? "<th>Jour</th>" : ""}<th>${roue ? "Côté salariés" : "Statut"}</th><th></th></tr></thead><tbody>
   ${D.lots.map((l, i) => `<tr class="${l.gagnant ? "won" : ""}"><td class="num">${i + 1}</td>
     <td>${l.gagnant ? esc(l.libelle) : `<input type="text" value="${esc(l.libelle)}" data-lib="${l.id}" aria-label="Lot ${i + 1}">`}</td>
     ${parJour ? `<td>${l.gagnant ? (l.jour ? `Jour ${l.jour}` : "—") : `<select class="in" data-jr="${l.id}" aria-label="Jour du lot ${i + 1}">${optJ(l.jour)}</select>`}</td>` : ""}
-    <td>${l.gagnant ? `<span class="tag neutral">Gagné le jour ${l.gagne_jour}</span> <span class="small">par ${esc(l.gagnant)}</span>` : '<span class="tag ok">Disponible</span>'}</td>
-    <td>${l.gagnant ? "" : `<button class="btn sm" data-del="${l.id}">Retirer</button>`}</td></tr>`).join("") || `<tr><td colspan="${parJour ? 5 : 4}" class="muted">Aucun lot pour l’instant. Ajoutez-en un par ligne ci-dessus.</td></tr>`}
+    <td>${roue ? (i < 6 ? '<span class="tag ok">Montré en aperçu</span>' : '<span class="tag neutral">Surprise</span>') : l.gagnant ? `<span class="tag neutral">Gagné le jour ${l.gagne_jour}</span> <span class="small">par ${esc(l.gagnant)}</span>` : '<span class="tag ok">Disponible</span>'}</td>
+    <td><span class="row" style="flex-wrap:nowrap">${roue && i > 0 ? `<button class="btn sm" data-up="${i}" aria-label="Monter ${esc(l.libelle)}">↑</button>` : ""}${l.gagnant ? "" : `<button class="btn sm" data-del="${l.id}">Retirer</button>`}</span></td></tr>`).join("") || `<tr><td colspan="${parJour ? 5 : 4}" class="muted">Aucun lot pour l’instant. Ajoutez-en un par ligne ci-dessus.</td></tr>`}
   </tbody></table></div>`;
 }
 function aLots(m){
@@ -508,6 +516,14 @@ function aLots(m){
   const lot = id => D.lots.find(l => l.id === id);
   m.querySelectorAll("input[data-lib]").forEach(inp => inp.onchange = () => { const l = lot(inp.dataset.lib); api("admin_lot", { p_id: l.id, p_libelle: inp.value, p_ordre: l.ordre, p_jour: l.jour, p_supprimer: false }, "Lot modifié."); });
   m.querySelectorAll("select[data-jr]").forEach(s => s.onchange = () => { const l = lot(s.dataset.jr); api("admin_lot", { p_id: l.id, p_libelle: l.libelle, p_ordre: l.ordre, p_jour: s.value ? +s.value : null, p_supprimer: false }, "Jour du lot enregistré."); });
+  m.querySelectorAll("button[data-up]").forEach(b => b.onclick = async () => {
+    const i = +b.dataset.up, a = D.lots[i - 1], c = D.lots[i];
+    const oa = a.ordre === c.ordre ? i - 1 : a.ordre, oc = a.ordre === c.ordre ? i : c.ordre;
+    try {
+      await rpc("admin_lot", { p_token: token, p_id: c.id, p_libelle: c.libelle, p_ordre: oa, p_jour: c.jour, p_supprimer: false });
+      await api("admin_lot", { p_id: a.id, p_libelle: a.libelle, p_ordre: oc, p_jour: a.jour, p_supprimer: false });
+    } catch { toast("Déplacement impossible pour le moment."); }
+  });
   m.querySelectorAll("button[data-del]").forEach(b => b.onclick = async () => { const l = lot(b.dataset.del); if (await confirmer("Retirer ce lot", `« ${esc(l.libelle)} » sera supprimé de la liste.`, "Retirer")) api("admin_lot", { p_id: l.id, p_libelle: null, p_ordre: null, p_jour: null, p_supprimer: true }, "Lot retiré."); });
 }
 
@@ -587,10 +603,15 @@ function vIdent(){
     <div class="card"><h2>Aperçu</h2>
       <div class="preview"><div class="pv-head">${mono()}<b style="font-family:var(--f-title);font-size:1.15rem">${esc(D.cse.nom)}</b></div>
         <div class="pv-grid" aria-hidden="true">${[7, 3, 18, 11, 24, 1, 15, 9, 21, 5, 13, 20].map(n => `<div>${n}</div>`).join("")}</div></div>
-      <p class="small muted" style="margin-top:10px">Aperçu simplifié : le logo remplace les initiales en haut du calendrier.</p></div></div>`;
+      <p class="small muted" style="margin-top:10px">Aperçu simplifié : le logo remplace les initiales en haut du calendrier.</p></div></div>
+  <div class="card"><h2>Règlement</h2>
+    <p class="small muted" style="margin:6px 0 12px">Affiché aux salariés dans la page « Règlement », sous un résumé automatique. Une ligne commençant par « ## » devient un titre ; chaque autre ligne devient un paragraphe.</p>
+    <textarea id="idRgl" style="min-height:360px" ${D.cse.demo ? "disabled" : ""}>${esc(D.cse.reglement || "")}</textarea>
+    <div class="row" style="margin-top:10px"><button class="btn primary" id="idRglOk" ${D.cse.demo ? "disabled" : ""}>Enregistrer le règlement</button></div></div>`;
 }
 function aIdent(){
   $("#idOk").onclick = () => api("admin_maj_cse", { p_champs: { nom: $("#idNom").value } }, "Nom enregistré.");
+  $("#idRglOk").onclick = () => api("admin_maj_cse", { p_champs: { reglement: $("#idRgl").value } }, "Règlement enregistré.");
   const sl = $("#idSansLogo"); if (sl) sl.onclick = () => api("admin_maj_cse", { p_champs: { logo: null } }, "Logo retiré.");
   $("#idLogo").onchange = e => {
     const f = e.target.files[0]; if (!f) return;

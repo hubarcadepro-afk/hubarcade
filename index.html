@@ -431,6 +431,13 @@ a.panel.rules-link{display:flex;align-items:center;justify-content:space-between
 .lots .k{font-family:var(--f-game);color:var(--red);width:34px;flex:none}
 .lots li.won{opacity:.55;background:var(--paper-2)}
 .lots li.won .t{text-decoration:line-through}
+.cadeaux{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.cadeaux .cx{background:#fff;border:2px solid var(--gold);border-radius:12px;padding:14px 10px;min-height:86px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;font-weight:800;line-height:1.25}
+.cadeaux .cx svg{width:30px;height:30px}
+.cadeaux .cx.mystere{grid-column:1/-1;border-style:dashed;border-color:var(--red);color:var(--red-deep)}
+.cadeaux .cx.mystere b{font-family:var(--f-game);font-size:40px;line-height:1;color:var(--red)}
+.rgl h2{margin:22px 0 8px;font-size:19px}
+.rgl p{margin:0 0 10px;line-height:1.55}
 .lots li.won .w{margin-left:auto;font-size:12px;font-weight:800;color:var(--ink-soft);white-space:nowrap}
 
 /* ---------- Tirage ---------- */
@@ -697,6 +704,7 @@ async function rpc(fn, args = {}){
 const CLE_TOKEN = "token-" + CSE_SLUG, CLE_ATTENTE = "attente-" + CSE_SLUG;
 let infosCse = null; /* { nom, demo, logo } : visibles avant connexion */
 const estDemo = () => !!(infosCse && infosCse.demo);
+const modeRoue = () => ((state.data && state.data.cse.mode_lots) || (infosCse && infosCse.mode_lots)) === "roue";
 const state = { token: store.get(CLE_TOKEN, null), data: null, jour: 0, profil: null, joues: {}, chargeLe: 0 };
 const jeuDu = n => { const c = state.data && state.data.calendrier.find(x => x.jour === n); return c ? c.jeu : null; };
 const nomJeu = g => g ? JEUX[g - 1] : "";
@@ -2525,7 +2533,18 @@ function vueAvatar(){
 
 function vueClassement(onglet){
   const c = classement(), lots = state.data.lots;
-  const liste = onglet === "lots"
+  const apercu = lots.slice(0, 6);
+  const listeRoue = `<h2>La roue des cadeaux</h2>
+      <p>Les cadeaux seront remis lors d’un goûter du CSE en janvier. Chaque gagnant d’un tirage du jour viendra tourner la roue des cadeaux, dans l’ordre du calendrier : d’abord le gagnant du 1er décembre, puis celui du 2, et ainsi de suite.</p>
+      <p>Il repartira avec le cadeau sur lequel la roue s’arrête, et ainsi de suite jusqu’à ce qu’il n’en reste plus.</p>
+      <h2 style="margin-top:18px">${apercu.length ? "Quelques cadeaux à gagner" : "Les cadeaux"}</h2>
+      <div class="cadeaux">${apercu.map(l => `<div class="cx"><svg viewBox="0 0 48 48" aria-hidden="true">${ICONES.cadeau}</svg>${esc(l.libelle)}</div>`).join("")}
+        <div class="cx mystere"><b>?</b>${apercu.length ? "… et bien d’autres cadeaux, à découvrir sur la roue !" : "Les cadeaux seront bientôt dévoilés."}</div></div>`;
+  const introClassement = `<div class="panel tilt-l"><span class="tape l"></span><h2>Le classement compte !</h2>
+      <p>Chaque partie te rapporte des points, même si tu n’atteins pas l’objectif du jour. Ils s’additionnent au classement général.</p>
+      <p>Alors joue tous les jours… on ne sait jamais ce qui pourrait attendre les mieux classés à la fin du calendrier.</p></div>`;
+  const liste = onglet === "lots" && modeRoue() ? listeRoue
+    : onglet === "lots"
     ? (lots.length
         ? `<p class="muted">Les lots déjà gagnés sont grisés.</p>
            <ul class="lots">${lots.map((l, i) => `<li class="${l.gagne ? "won" : ""}"><span class="k">${i + 1}</span><span class="t">${esc(l.libelle)}${l.jour ? `<br><span class="muted">Case du ${l.jour} décembre</span>` : ""}</span>${l.gagne ? `<span class="w">Déjà gagné</span>` : ""}</li>`).join("")}</ul>`
@@ -2543,6 +2562,7 @@ function vueClassement(onglet){
       <button class="tab" role="tab" aria-selected="${onglet !== "lots"}" data-t="classement">Joueurs</button>
       <button class="tab" role="tab" aria-selected="${onglet === "lots"}" data-t="lots">Les lots</button>
     </div>
+    ${onglet !== "lots" ? introClassement : ""}
     <div class="panel">${liste}</div>
     <p style="text-align:center;display:flex;gap:18px;justify-content:center;flex-wrap:wrap">
       <a href="#avatar" style="font-size:14px;font-weight:700">Changer d’avatar</a>
@@ -2550,7 +2570,13 @@ function vueClassement(onglet){
   app.querySelectorAll(".tab").forEach(b => b.onclick = () => go(b.dataset.t));
 }
 
+function texteReglement(txt){
+  const lien = s => esc(s).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  return txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    .map(l => /^##\s+/.test(l) ? `<h2>${esc(l.replace(/^##\s+/, ""))}</h2>` : `<p>${lien(l)}</p>`).join("");
+}
 function vueReglement(){
+  const complet = infosCse && infosCse.reglement;
   app.innerHTML = `
     <a class="back" href="#accueil">‹ Calendrier</a>
     <h1 class="page-title">Règlement</h1>
@@ -2558,9 +2584,10 @@ function vueReglement(){
       <h2>En bref</h2>
       <p>Chaque jour du 1er au 24 décembre, une case s’ouvre avec un mini-jeu. Tu as un seul essai par jour : si tu quittes la page pendant la partie, ton essai est perdu.</p>
       <p>Atteindre l’objectif affiché en haut du jeu te qualifie pour le tirage au sort de cette case. Il est fait automatiquement le lendemain à 00h01. La case du 24 ferme à 17h et son tirage a lieu à 17h01.</p>
-      <p>Chaque tirage est réalisé une seule fois par le serveur, enregistré, et accompagné d’un code de vérification. Les gagnants reçoivent un lot selon les règles fixées par le CSE.</p>
-      <p>Ton code à 4 chiffres est personnel. En cas d’oubli, contacte ton CSE.</p>
-    </div>`;
+      <p>${modeRoue() ? "Les gagnants des tirages tourneront la roue des cadeaux lors d’un goûter du CSE en janvier." : "Chaque tirage est réalisé une seule fois par le serveur, enregistré, et accompagné d’un code de vérification. Les gagnants reçoivent un lot selon les règles fixées par le CSE."}</p>
+      <p>Chaque partie rapporte des points au classement général, même sans atteindre l’objectif. Ton code à 4 chiffres est personnel : en cas d’oubli, contacte ton CSE.</p>
+    </div>
+    ${complet ? `<div class="panel rgl"><span class="tape r"></span><h2 style="margin-top:0">Règlement complet</h2>${texteReglement(complet)}</div>` : ""}`;
 }
 
 function vueTirage(){
@@ -2610,13 +2637,17 @@ function vueTirage(){
       const res = $("#res"); if (!res) return;
       const autres = t.gagnants.filter(g => !g.moi);
       res.innerHTML = (moi
-        ? `<div class="arcade" style="font-size:30px;margin-top:16px">Tu as gagné !</div>
+        ? (modeRoue() ? `<div class="arcade" style="font-size:30px;margin-top:16px">Tu as gagné !</div>
+           <p style="margin:10px 0 4px">Bravo ${esc(moi.nom)}, tu gagnes ta place à</p>
+           <p style="font-family:var(--f-title);font-weight:800;font-size:20px;color:var(--red-deep)">la roue des cadeaux</p>
+           <p class="muted">Rendez-vous au goûter du CSE en janvier : tu tourneras la roue et tu repartiras avec le cadeau sur lequel elle s’arrête.</p>` : `<div class="arcade" style="font-size:30px;margin-top:16px">Tu as gagné !</div>
            <p style="margin:10px 0 4px">Bravo ${esc(moi.nom)}, tu remportes :</p>
            <p style="font-family:var(--f-title);font-weight:800;font-size:20px;color:var(--red-deep)">${esc(moi.lot || "un lot")}</p>
-           <p class="muted">Le CSE te contactera pour la remise du lot.</p>`
+           <p class="muted">Le CSE te contactera pour la remise du lot.</p>`)
           + (autres.length ? `<p class="muted">Autres gagnants : ${esc(autres.map(g => g.nom).join(", "))}</p>` : "")
         : `<p style="margin-top:16px">${t.gagnants.length > 1 ? "Les gagnants sont" : "Le gagnant est"}</p>
            ${t.gagnants.map(g => `<div class="arcade" style="font-size:26px">${esc(g.nom)}</div>${g.lot ? `<p class="muted" style="margin:4px 0 10px">${esc(g.lot)}</p>` : ""}`).join("")}
+           ${modeRoue() ? `<p class="muted" style="margin:4px 0 0">Rendez-vous au goûter de janvier pour tourner la roue des cadeaux.</p>` : ""}
            <p class="muted" style="margin-top:8px">Ce n’est pas toi cette fois, rendez-vous à la case suivante !</p>`)
         + `<p class="verif">Code de vérification du tirage : ${esc(t.code)}</p>`;
       res.classList.add("show"); $("#spin").textContent = "Revoir la rediffusion"; $("#spin").disabled = false; tourne = false;
@@ -2755,7 +2786,7 @@ function vueResultat(n, frais = false){
          <p>${j.pts} points gagnés.${rang ? ` Tu es <b>${rang}e sur ${total}</b> au classement général.` : ""}</p>
          <p class="muted">${avecTirage(n) ? `Tirage ${n === 24 ? "ce soir à 17h01" : "demain à 00h01"}. Bonne chance !` : "Pas de tirage pour cette case : bravo quand même !"}</p>`
       : `<span class="badge ko">Pas qualifié cette fois</span>${j.stat ? `<div class="big" style="font-size:30px">${esc(j.stat)}</div>` : ""}
-         <p>${j.pts} points quand même. Une nouvelle case t’attend demain !</p>`;
+         <p>${j.pts} points quand même : ils comptent pour le classement général. Une nouvelle case t’attend demain !</p>`;
   app.innerHTML = titreJeu(n, g) + `<div class="panel result"><span class="tape l"></span><span class="tape r"></span>
     ${frais && j.ok ? `<div class="arcade" style="color:var(--red);text-shadow:2px 2px 0 var(--gold);font-size:30px">Bravo !</div>` : `<h2>Ton résultat</h2>`}
     ${corps}
@@ -2838,7 +2869,7 @@ document.addEventListener("visibilitychange", () => {
 
 motif();
 addEventListener("hashchange", route);
-rpc("infos_cse", { p_cse: CSE_SLUG }).then(i => { infosCse = i; header(); if (!state.token) route(); }).catch(() => {});
+rpc("infos_cse", { p_cse: CSE_SLUG }).then(i => { infosCse = i; header(); if (!state.token || location.hash === "#reglement" || location.hash === "#lots") route(); }).catch(() => {});
 route();
 })();
 </script>
