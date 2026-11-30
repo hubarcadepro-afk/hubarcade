@@ -704,6 +704,8 @@ async function rpc(fn, args = {}){
 const CLE_TOKEN = "token-" + CSE_SLUG, CLE_ATTENTE = "attente-" + CSE_SLUG;
 let infosCse = null; /* { nom, demo, logo } : visibles avant connexion */
 const estDemo = () => !!(infosCse && infosCse.demo);
+const regle = k => !!((state.data && state.data.cse[k]) || (infosCse && infosCse[k]));
+const dejaGagne = () => !!(state.data && regle("gagnant_unique") && state.data.tirages.some(t => t.gagnants.some(g => g.moi)));
 const modeRoue = () => ((state.data && state.data.cse.mode_lots) || (infosCse && infosCse.mode_lots)) === "roue";
 const state = { token: store.get(CLE_TOKEN, null), data: null, jour: 0, profil: null, joues: {}, chargeLe: 0 };
 const jeuDu = n => { const c = state.data && state.data.calendrier.find(x => x.jour === n); return c ? c.jeu : null; };
@@ -2582,8 +2584,10 @@ function vueReglement(){
     <h1 class="page-title">Règlement</h1>
     <div class="panel"><span class="tape l"></span>
       <h2>En bref</h2>
-      <p>Chaque jour du 1er au 24 décembre, une case s’ouvre avec un mini-jeu. Tu as un seul essai par jour : si tu quittes la page pendant la partie, ton essai est perdu.</p>
+      <p>Chaque jour du 1er au 24 décembre, une case s’ouvre avec un mini-jeu. Tu as un seul essai par jour. Reste sur l’écran du jeu jusqu’à la fin de la partie : si tu le quittes (autre onglet, autre application, mise en veille), la partie est perdue.</p>
       <p>Atteindre l’objectif affiché en haut du jeu te qualifie pour le tirage au sort de cette case. Il est fait automatiquement le lendemain à 00h01. La case du 24 ferme à 17h et son tirage a lieu à 17h01.</p>
+      ${regle("gagnant_unique") ? "<p>On ne peut gagner qu’un seul tirage. Après avoir gagné, tu continues à jouer pour le classement général.</p>" : ""}
+      ${regle("report") ? "<p>Si une case n’a pas de gagnant, le gagnant est reporté sur le tirage suivant, qui désignera un gagnant de plus.</p>" : ""}
       <p>${modeRoue() ? "Les gagnants des tirages tourneront la roue des cadeaux lors d’un goûter du CSE en janvier." : "Chaque tirage est réalisé une seule fois par le serveur, enregistré, et accompagné d’un code de vérification. Les gagnants reçoivent un lot selon les règles fixées par le CSE."}</p>
       <p>Chaque partie rapporte des points au classement général, même sans atteindre l’objectif. Ton code à 4 chiffres est personnel : en cas d’oubli, contacte ton CSE.</p>
     </div>
@@ -2612,7 +2616,7 @@ function vueTirage(){
 
   if (!t.gagnants.length){
     app.innerHTML = titre + `<div class="panel"><span class="tape l"></span><h2>Pas de gagnant pour cette case</h2>
-      <p>${t.nb_qualifies ? "Aucun lot n’était disponible pour ce tirage." : `Personne n’a atteint l’objectif de la case ${t.jour} (${esc(nomJeu(t.jeu))}).`} Rendez-vous à la case suivante !</p>
+      <p>${regle("report") ? (t.nb_qualifies ? "Tous les qualifiés de cette case avaient déjà gagné un tirage." : `Personne n’a atteint l’objectif de la case ${t.jour} (${esc(nomJeu(t.jeu))}).`) + " Le gagnant est reporté, comme une cagnotte : le prochain tirage désignera un gagnant de plus !" : (t.nb_qualifies ? "Aucun lot n’était disponible pour ce tirage." : `Personne n’a atteint l’objectif de la case ${t.jour} (${esc(nomJeu(t.jeu))}).`) + " Rendez-vous à la case suivante !"}</p>
       <p class="verif">Code de vérification du tirage : ${esc(t.code)}</p></div>` + blocPrec;
     return;
   }
@@ -2620,7 +2624,7 @@ function vueTirage(){
   const sansNoms = roue.length > 20;
   app.innerHTML = titre + `
     <div class="panel"><span class="tape l"></span><span class="tape r"></span>
-      <div class="rediff"><span class="rec">● REDIFF</span><div><b>Le tirage a déjà eu lieu, ${quand}</b><span>Il a été fait une seule fois, automatiquement, parmi les <b>${t.nb_qualifies} qualifié${t.nb_qualifies > 1 ? "s" : ""}</b> de la case ${t.jour} (${esc(nomJeu(t.jeu))}). Ce que tu vas voir est la rediffusion du résultat enregistré : la roue s’arrête toujours sur le même gagnant, pour tout le monde.</span></div></div>
+      <div class="rediff"><span class="rec">● REDIFF</span><div><b>Le tirage a déjà eu lieu, ${quand}</b><span>Il a été fait une seule fois, automatiquement, parmi les <b>${t.nb_qualifies} qualifié${t.nb_qualifies > 1 ? "s" : ""}</b> de la case ${t.jour} (${esc(nomJeu(t.jeu))}). Ce que tu vas voir est la rediffusion du résultat enregistré : la roue s’arrête toujours sur le même gagnant, pour tout le monde.${t.nb_prevus > 1 ? ` <b>Ce tirage désigne ${t.nb_prevus} gagnants</b>${regle("report") ? ", dont un ou plusieurs reportés d’un tirage sans gagnant" : ""}.` : ""}${regle("gagnant_unique") ? " Les participants ayant déjà gagné un tirage ne sont plus dans la roue." : ""}</span></div></div>
       <div class="wheel-wrap"><span class="pointer"></span><span class="wheel-tag">Rediffusion</span><svg class="wheel" id="wheel" viewBox="0 0 220 220" role="img" aria-label="Roue des qualifiés">${wheelSVG(roue, sansNoms)}</svg></div>
       <button class="btn gold block" id="spin">Voir la rediffusion du tirage</button>
       <div class="draw-res" id="res" aria-live="polite"></div>
@@ -2674,7 +2678,7 @@ function vueJeu(n){
   }
   const G = GAMES[g];
   app.innerHTML = titre + `
-    <div class="objectif"><span class="ic">${ico("ticket")}</span><div><small>${avecTirage(n) ? "Pour participer au tirage" : "Pas de tirage aujourd’hui : objectif pour le plaisir et le classement"}</small><b>${esc(OBJECTIFS[g])}</b></div></div>
+    <div class="objectif"><span class="ic">${ico("ticket")}</span><div><small>${dejaGagne() ? "Tu as déjà gagné un tirage : objectif pour le classement général" : avecTirage(n) ? "Pour participer au tirage" : "Pas de tirage aujourd’hui : objectif pour le plaisir et le classement"}</small><b>${esc(OBJECTIFS[g])}</b></div></div>
     <div class="panel tilt-l"><span class="tape l"></span><span class="tape r"></span>
       <h2>Comment jouer</h2>
       <div class="steps">${G.steps.map(([i, t]) => `<div class="step"><div class="ic">${ico(i)}</div><b>${esc(t)}</b></div>`).join("")}</div>
@@ -2709,7 +2713,7 @@ function confirmer(n){
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
     ${ico("chrono", "")}<h3 id="mt">Un seul essai aujourd’hui</h3>
-    <p>Le jeu démarre dès que tu confirmes. Si tu quittes la page pendant la partie, ton essai est perdu.</p>
+    <p>Le jeu démarre dès que tu confirmes. Reste sur l’écran du jeu jusqu’à la fin : si tu changes d’onglet ou d’application, si ton téléphone se met en veille ou si tu quittes la page, la partie est perdue.</p>
     <div class="row"><button class="btn ghost" id="no">Plus tard</button><button class="btn" id="yes">C’est parti</button></div></div>`;
   bg.querySelector("svg").setAttribute("style", "width:52px;height:52px");
   cadrer();
@@ -2744,9 +2748,9 @@ async function lancerPartie(n){
   z.scrollIntoView({ behavior: reduit() ? "auto" : "smooth", block: "start" });
   state.joues[n] = { ok: false, pts: 0, abandon: true }; /* tant que la partie n’est pas finie */
   let sorties = 0, termine = false;
-  const onVis = () => { if (document.hidden){ sorties++; const w = $("#warn"); if (w){ w.textContent = `Tu as quitté la page ${sorties} fois pendant la partie. C’est signalé à l’organisateur.`; w.classList.add("show"); } } };
+  const onVis = () => { if (document.hidden && !termine){ sorties++; finir({ ok: false, pts: 0, stat: "Écran quitté", quitte: true }); return; } if (document.hidden){ sorties++; const w = $("#warn"); if (w){ w.textContent = `Tu as quitté la page ${sorties} fois pendant la partie. C’est signalé à l’organisateur.`; w.classList.add("show"); } } };
   document.addEventListener("visibilitychange", onVis);
-  const nettoie = GAMES[g].play($("#pl"), async res => {
+  const finir = async res => {
     if (termine) return; termine = true;
     partie && partie.stop(); partie = null;
     const pts = Math.round(res.pts != null ? res.pts : (res.ok ? 60 : 5));
@@ -2763,28 +2767,29 @@ async function lancerPartie(n){
       state.joues[n] = { ok: r.ok, pts: r.pts, stat: r.stat, suspect: r.suspect };
       try { await rafraichir(); } catch {}
     } else {
-      state.joues[n] = { ok: !!res.ok, pts, stat, attente: true };
+      state.joues[n] = res.quitte ? { ok: false, pts: 0, stat, suspect: "ecran_quitte", attente: true } : { ok: !!res.ok, pts, stat, attente: true };
     }
     header();
     setTimeout(() => vueResultat(n, true), state.joues[n].ok ? 500 : 200);
-  }) || (() => {});
+  };
+  const nettoie = GAMES[g].play($("#pl"), finir) || (() => {});
   partie = { stop: () => { nettoie(); document.removeEventListener("visibilitychange", onVis); } };
 }
 
 function vueResultat(n, frais = false){
   const j = state.joues[n], g = jeuDu(n);
   const { rang, total } = monRang();
-  const motifSuspect = { trop_rapide: "Ta partie s’est terminée anormalement vite : elle n’a pas pu être validée.", hors_delai: "Ta partie a dépassé le temps maximum : elle n’a pas pu être validée." };
-  const corps = j.attente
+  const motifSuspect = { trop_rapide: "Ta partie s’est terminée anormalement vite : elle n’a pas pu être validée.", hors_delai: "Ta partie a dépassé le temps maximum : elle n’a pas pu être validée.", ecran_quitte: "Tu as quitté l’écran du jeu pendant la partie : comme indiqué dans le règlement, elle est considérée comme perdue." };
+  const corps = j.attente && !j.suspect
     ? `<span class="badge ko">Résultat pas encore envoyé</span><p style="margin-top:12px">La connexion a été coupée en fin de partie. Ton résultat est gardé sur cet appareil et sera envoyé automatiquement à ta prochaine visite. Reviens vite, avant le tirage.</p>`
     : j.suspect
-    ? `<span class="badge ko">Partie non validée</span><p style="margin-top:12px">${motifSuspect[j.suspect] || "Ta partie n’a pas pu être validée."} Si c’est une erreur, contacte ton CSE.</p>`
+    ? `<span class="badge ko">${j.suspect === "ecran_quitte" ? "Partie perdue" : "Partie non validée"}</span><p style="margin-top:12px">${motifSuspect[j.suspect] || "Ta partie n’a pas pu être validée."}${j.suspect === "ecran_quitte" ? "" : " Si c’est une erreur, contacte ton CSE."}</p>`
     : j.abandon
     ? `<span class="badge ko">Partie interrompue</span><p style="margin-top:12px">Tu as quitté la page pendant ta partie : ton essai du jour est utilisé.</p>`
     : j.ok
-      ? `<span class="badge ok">${avecTirage(n) ? "Qualifié pour le tirage" : "Objectif atteint"}</span>${j.stat ? `<div class="big">${esc(j.stat)}</div>` : ""}
+      ? `<span class="badge ok">${avecTirage(n) && !dejaGagne() ? "Qualifié pour le tirage" : "Objectif atteint"}</span>${j.stat ? `<div class="big">${esc(j.stat)}</div>` : ""}
          <p>${j.pts} points gagnés.${rang ? ` Tu es <b>${rang}e sur ${total}</b> au classement général.` : ""}</p>
-         <p class="muted">${avecTirage(n) ? `Tirage ${n === 24 ? "ce soir à 17h01" : "demain à 00h01"}. Bonne chance !` : "Pas de tirage pour cette case : bravo quand même !"}</p>`
+         <p class="muted">${dejaGagne() ? "Tu as déjà gagné un tirage : tes points comptent pour le classement général." : avecTirage(n) ? `Tirage ${n === 24 ? "ce soir à 17h01" : "demain à 00h01"}. Bonne chance !` : "Pas de tirage pour cette case : bravo quand même !"}</p>`
       : `<span class="badge ko">Pas qualifié cette fois</span>${j.stat ? `<div class="big" style="font-size:30px">${esc(j.stat)}</div>` : ""}
          <p>${j.pts} points quand même : ils comptent pour le classement général. Une nouvelle case t’attend demain !</p>`;
   app.innerHTML = titreJeu(n, g) + `<div class="panel result"><span class="tape l"></span><span class="tape r"></span>
